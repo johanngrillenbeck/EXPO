@@ -12,6 +12,7 @@
 --   Group all CUES child tracks in Group 1 and enable media/razor edit lead and follow.
 --   Create comp areas from all available items of each cue's latest version.
 --   Reconcile existing items by named version lanes and label takes with source filenames.
+--   Build any missing peaks after placement so imported renders display their waveforms.
 -- @noindex
 
 local r = reaper
@@ -23,6 +24,7 @@ local ADD_COMP_AREAS_COMMAND_ID = 42652
 local TURN_OFF_COMPING_COMMAND_ID = 42692
 local OPEN_FIXED_ITEM_LANES_COMMAND_ID = 42431
 local TOGGLE_FIXED_ITEM_LANES_COMMAND_ID = 42430
+local BUILD_MISSING_PEAKS_COMMAND_ID = 40047
 local VIDEO_LANE = "EXPO (Video Preview)"
 local FINAL_LANE = "EXPO (Final Audio)"
 
@@ -640,6 +642,17 @@ local function applyLatestCueCompAreas(project, files, latestByCue)
 	return true, #candidates
 end
 
+---Builds peaks for every media item so imported renders show their waveform immediately.
+---@param project ReaProject
+---@return boolean success, string|nil error
+local function buildMissingPeaks(project)
+	local ok, err = pcall(r.Main_OnCommandEx, BUILD_MISSING_PEAKS_COMMAND_ID, 0, project)
+	if not ok then
+		return false, "Could not build missing peaks: " .. tostring(err)
+	end
+	return true
+end
+
 local function regionName(cueId, version, startPosition, endPosition)
 	return cueId .. "_" .. version .. " " .. H.formatTimecode(startPosition) .. " - " .. H.formatTimecode(endPosition)
 end
@@ -953,6 +966,13 @@ local function main()
 	r.UpdateTimeline()
 	r.UpdateArrange()
 	r.Undo_EndBlock2(project, "EXPO: Place cues", -1)
+
+	-- Peaks are generated outside the undo block and after UI refresh is restored, so
+	-- REAPER can write peaks files and repaint the new waveforms without blocking setup.
+	local peaksOk, peaksError = buildMissingPeaks(project)
+	if not peaksOk then
+		table.insert(failures, peaksError)
+	end
 
 	if not ok then
 		table.insert(failures, tostring(err))
