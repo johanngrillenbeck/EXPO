@@ -81,6 +81,8 @@ Framerate: Get from project!
 Video: h.264, 2000 kbps
 Audio: AAC, 320 kbps
 
+The video is rendered from the Assembly's `EXPO (Video Preview)` region. The selected cue's preview MP3 (preferred) or full-mix WAV (fallback) is isolated by setting its version lane to play exclusively; the `VIDEO` track remains audible so the preview contains dialogue plus music. Existing `..._preview.mp4` files are not overwritten. If the Windows Media encoder is unavailable, EXPO falls back to the QT/MOV/MP4 encoder.
+
 ### Full Mix and STEMS (both pre-mix and mixed)
 **Options**
 Sample Rate: 48000 Hz

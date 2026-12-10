@@ -85,25 +85,7 @@ local function enumerateAudio(directory, parser, mediaKind, prefix, files, warni
 	end
 end
 
-local function parseFullMixFilename(fileName)
-	local sourceName = tostring(fileName or "")
-	local prefix, cueId, version, hh, mm, ss, ff = sourceName:match(
-		"^([^_]+)_([^_]+)_[vV](%d+)_[fF][uU][lL][lL]%-[mM][iI][xX]_[tT][cC]%-(%d+)%.(%d+)%.(%d+)%.(%d+)%.[wW][aA][vV]$"
-	)
-	if not prefix or not cueId:match("^%d+[mM]%d+$") then
-		return nil
-	end
-	local timecode = table.concat({ hh, mm, ss, ff }, ".")
-	return {
-		prefix = prefix,
-		cueId = cueId,
-		version = "v" .. version,
-		normalizedVersion = H.normalizeVersion(version),
-		timecode = timecode,
-		startPosition = r.parse_timestr_pos(timecode:gsub("%.", ":"), 5),
-		fileName = sourceName,
-	}
-end
+local parseFullMixFilename = H.parseFullMixFilename
 
 local function enumerateFullMixes(directory, prefix, files, warnings)
 	local index = 0
@@ -133,32 +115,7 @@ local function enumerateFullMixes(directory, prefix, files, warnings)
 end
 
 local function inspectProjectSources(project)
-	local sources, sourceItems = {}, {}
-	for trackIndex = 0, r.CountTracks(project) - 1 do
-		local track = r.GetTrack(project, trackIndex)
-		for itemIndex = 0, r.CountTrackMediaItems(track) - 1 do
-			local item = r.GetTrackMediaItem(track, itemIndex)
-			local take = r.GetActiveTake(item)
-			local source = take and r.GetMediaItemTake_Source(take)
-			if source then
-				local sourcePath = r.GetMediaSourceFileName(source)
-				if sourcePath and sourcePath ~= "" then
-					local key = H.normalizePath(sourcePath)
-					sources[key] = (sources[key] or 0) + 1
-					local position = r.GetMediaItemInfo_Value(item, "D_POSITION")
-					local length = r.GetMediaItemInfo_Value(item, "D_LENGTH")
-					sourceItems[key] = sourceItems[key] or {}
-					table.insert(sourceItems[key], {
-						item = item,
-						track = track,
-						startPos = position,
-						endPos = position + length,
-					})
-				end
-			end
-		end
-	end
-	return sources, sourceItems
+	return H.collectProjectMediaSources(project)
 end
 
 local function addSpan(spans, cueId, versionKey, startPosition, endPosition)
@@ -331,16 +288,7 @@ end
 -- Fixed-lane assignment and region updates
 -------------------------------------------------------------------------------
 
-local function getVersionLaneIndex(track, versionName)
-	local laneCount = math.floor(r.GetMediaTrackInfo_Value(track, "I_NUMFIXEDLANES") or 0)
-	for laneIndex = 0, laneCount - 1 do
-		local _, laneName = r.GetSetMediaTrackInfo_String(track, "P_LANENAME:" .. laneIndex, "", false)
-		if laneName == versionName then
-			return laneIndex
-		end
-	end
-	return nil
-end
+local getVersionLaneIndex = H.getVersionLaneIndex
 
 local function ensureVersionLane(track, versionIndex)
 	local versionName = tostring(versionIndex)

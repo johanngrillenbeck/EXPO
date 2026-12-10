@@ -1202,6 +1202,188 @@ function H.getTrackByPath(path)
 	return info and r.GetTrack(0, info.index) or nil
 end
 
+---Returns the fixed-lane index whose lane name exactly matches the supplied version name.
+---@param track MediaTrack
+---@param versionName string
+---@return number|nil laneIndex
+function H.getVersionLaneIndex(track, versionName)
+	local laneCount = math.floor(r.GetMediaTrackInfo_Value(track, "I_NUMFIXEDLANES") or 0)
+	for laneIndex = 0, laneCount - 1 do
+		local _, laneName = r.GetSetMediaTrackInfo_String(track, "P_LANENAME:" .. laneIndex, "", false)
+		if laneName == versionName then
+			return laneIndex
+		end
+	end
+	return nil
+end
+
+---Snapshots the fixed-lane play state of a track.
+---@param track MediaTrack
+---@return table state
+function H.getLanePlayState(track)
+	local allLanesPlay = r.GetMediaTrackInfo_Value(track, "C_ALLLANESPLAY")
+	local state = {
+		allLanesPlay = tonumber(allLanesPlay) or allLanesPlay,
+		lanes = {},
+	}
+	local laneCount = math.floor(r.GetMediaTrackInfo_Value(track, "I_NUMFIXEDLANES") or 0)
+	for laneIndex = 0, laneCount - 1 do
+		local value = r.GetMediaTrackInfo_Value(track, "C_LANEPLAYS:" .. laneIndex)
+		state.lanes[laneIndex] = tonumber(value) or value
+	end
+	return state
+end
+
+---Makes one fixed lane play exclusively and verifies the result.
+---@param track MediaTrack
+---@param laneIndex number
+---@return boolean success, string|nil error
+function H.setLanePlayExclusive(track, laneIndex)
+	local laneCount = math.floor(r.GetMediaTrackInfo_Value(track, "I_NUMFIXEDLANES") or 0)
+	if type(laneIndex) ~= "number" or laneIndex < 0 or laneIndex >= laneCount then
+		return false, "The requested version lane does not exist on this track."
+	end
+	local ok, err = pcall(function()
+		r.SetMediaTrackInfo_Value(track, "C_ALLLANESPLAY", 0)
+		for index = 0, laneCount - 1 do
+			r.SetMediaTrackInfo_Value(track, "C_LANEPLAYS:" .. index, index == laneIndex and 1 or 0)
+		end
+	end)
+	if not ok then
+		return false, tostring(err)
+	end
+	local actual = r.GetMediaTrackInfo_Value(track, "C_LANEPLAYS:" .. laneIndex)
+	if tonumber(actual) ~= 1 then
+		return false, "REAPER did not retain exclusive lane playback for this version."
+	end
+	return true
+end
+
+---Restores a fixed-lane play state previously returned by H.getLanePlayState.
+---@param track MediaTrack
+---@param state table|nil
+---@return boolean success, string|nil error
+function H.restoreLanePlayState(track, state)
+	if not state then
+		return true
+	end
+	local ok, err = pcall(function()
+		for laneIndex, value in pairs(state.lanes) do
+			if value ~= nil then
+				r.SetMediaTrackInfo_Value(track, "C_LANEPLAYS:" .. laneIndex, tonumber(value) or value)
+			end
+		end
+		local allLanesPlay = tonumber(state.allLanesPlay)
+		if allLanesPlay == 0 or allLanesPlay == 1 then
+			r.SetMediaTrackInfo_Value(track, "C_ALLLANESPLAY", allLanesPlay)
+		end
+	end)
+	if not ok then
+		return false, tostring(err)
+	end
+	return true
+end
+
+---Collects media sources and the items that reference them for a project.
+---@param project ReaProject
+---@return table<string, number> sources, table<string, table[]> sourceItems
+function H.collectProjectMediaSources(project)
+	local sources, sourceItems = {}, {}
+	for trackIndex = 0, r.CountTracks(project) - 1 do
+		local track = r.GetTrack(project, trackIndex)
+		for itemIndex = 0, r.CountTrackMediaItems(track) - 1 do
+			local item = r.GetTrackMediaItem(track, itemIndex)
+			local take = r.GetActiveTake(item)
+			local source = take and r.GetMediaItemTake_Source(take)
+			if source then
+				local sourcePath = r.GetMediaSourceFileName(source)
+				if sourcePath and sourcePath ~= "" then
+					local key = H.normalizePath(sourcePath)
+					sources[key] = (sources[key] or 0) + 1
+					local position = r.GetMediaItemInfo_Value(item, "D_POSITION")
+					local length = r.GetMediaItemInfo_Value(item, "D_LENGTH")
+					sourceItems[key] = sourceItems[key] or {}
+					table.insert(sourceItems[key], {
+						item = item,
+						track = track,
+						startPos = position,
+						endPos = position + length,
+					})
+				end
+			end
+		end
+	end
+	return sources, sourceItems
+end
+
+---Finds media items on one track whose source path matches the supplied file.
+---@param project ReaProject
+---@param track MediaTrack
+---@param sourcePath string
+---@return MediaItem[] items
+function H.findSourceItemsOnTrack(project, track, sourcePath)
+	local items = {}
+	local key = H.normalizePath(sourcePath)
+	for itemIndex = 0, r.CountTrackMediaItems(track) - 1 do
+		local item = r.GetTrackMediaItem(track, itemIndex)
+		local take = r.GetActiveTake(item)
+		local source = take and r.GetMediaItemTake_Source(take)
+		local path = source and r.GetMediaSourceFileName(source)
+		if path and H.normalizePath(path) == key then
+			table.insert(items, item)
+		end
+	end
+	return items
+end
+
+---Returns the channel count of a media file, or nil when REAPER cannot open it.
+---@param path string
+---@return number|nil channels
+function H.getMediaFileChannelCount(path)
+	local source = r.PCM_Source_CreateFromFile(path)
+	if not source then
+		return nil
+	end
+	local channels = r.GetMediaSourceNumChannels(source)
+	r.PCM_Source_Destroy(source)
+	return channels
+end
+
+---Returns the saved Cue project files that contain the requested cue/version.
+---@param root string EXPO root folder
+---@param cueId string
+---@param version string
+---@return string[] paths
+function H.findCueProjectForVersion(root, cueId, version)
+	local matches = {}
+	local cueFolder = root .. "/03_Cues"
+	local wantedCue = H.normalizePath(cueId)
+	local wantedVersion = H.normalizeVersion(version)
+	local index = 0
+	while true do
+		local fileName = r.EnumerateFiles(cueFolder, index)
+		if not fileName then
+			break
+		end
+		index = index + 1
+		if fileName:lower():match("%.rpp$") then
+			local parsed = H.parseCueProjectFilename(fileName)
+			if parsed then
+				for _, cue in ipairs(parsed.cues) do
+					if
+						H.normalizePath(cue.cueId) == wantedCue
+						and cue.normalizedVersion == wantedVersion
+					then
+						table.insert(matches, cueFolder .. "/" .. fileName)
+						break
+					end
+				end
+			end
+		end
+	end
+	return matches
+end
+
 ---Finds existing preview files for a cue/version, treating leading-zero versions as equivalent.
 ---@param directory string
 ---@param prefix string
@@ -1227,6 +1409,97 @@ function H.findPreviewVersionConflicts(directory, prefix, cue)
 		index = index + 1
 	end
 	return matches
+end
+
+---Parses an EXPO full-mix WAV filename.
+---@param fileName string
+---@return table|nil parsed
+function H.parseFullMixFilename(fileName)
+	local sourceName = tostring(fileName or "")
+	local prefix, cueId, version, hh, mm, ss, ff = sourceName:match(
+		"^([^_]+)_([^_]+)_[vV](%d+)_[fF][uU][lL][lL]%-[mM][iI][xX]_[tT][cC]%-(%d+)%.(%d+)%.(%d+)%.(%d+)%.[wW][aA][vV]$"
+	)
+	if not prefix or not cueId:match("^%d+[mM]%d+$") then
+		return nil
+	end
+	local timecode = table.concat({ hh, mm, ss, ff }, ".")
+	return {
+		prefix = prefix,
+		cueId = cueId,
+		version = "v" .. version,
+		versionDigits = version,
+		normalizedVersion = H.normalizeVersion(version),
+		timecode = timecode,
+		startPosition = r.parse_timestr_pos(timecode:gsub("%.", ":"), 5),
+		fileName = sourceName,
+	}
+end
+
+---Parses an EXPO video-preview MP4 filename.
+---@param fileName string
+---@return table|nil parsed
+function H.parseVideoPreviewFilename(fileName)
+	local sourceName = tostring(fileName or "")
+	local prefix, cueId, version = sourceName:match(
+		"^([^_]+)_([^_]+)_[vV](%d+)_[pP][rR][eE][vV][iI][eE][wW]%.[mM][pP]4$"
+	)
+	if not prefix or not cueId:match("^%d+[mM]%d+$") then
+		return nil
+	end
+	return {
+		prefix = prefix,
+		cueId = cueId,
+		version = "v" .. version,
+		versionDigits = version,
+		normalizedVersion = H.normalizeVersion(version),
+		fileName = sourceName,
+	}
+end
+
+---Finds files matching a cue/version using a caller-supplied filename parser.
+---@param directory string
+---@param prefix string
+---@param cue table
+---@param parser fun(fileName: string): table|nil
+---@return string[] paths
+local function findVersionedFiles(directory, prefix, cue, parser)
+	local matches = {}
+	local index = 0
+	while true do
+		local fileName = r.EnumerateFiles(directory, index)
+		if not fileName then
+			break
+		end
+		index = index + 1
+		local parsed = parser(fileName)
+		if
+			parsed
+			and H.normalizePath(parsed.prefix) == H.normalizePath(prefix)
+			and H.normalizePath(parsed.cueId) == H.normalizePath(cue.cueId)
+			and parsed.normalizedVersion == cue.normalizedVersion
+		then
+			table.insert(matches, directory .. "/" .. fileName)
+		end
+	end
+	return matches
+end
+
+---Finds existing full-mix files for a cue/version, treating leading-zero versions as equivalent.
+---@param directory string
+---@param prefix string
+---@param cue table
+---@return string[] paths
+function H.findFullMixVersionConflicts(directory, prefix, cue)
+	return findVersionedFiles(directory, prefix, cue, H.parseFullMixFilename)
+end
+
+---Finds existing video-preview files for a cue/version, treating leading-zero versions as equivalent.
+---@param directory string
+---@param prefix string
+---@param cue table
+---@return string[] paths
+function H.findVideoPreviewConflicts(directory, prefix, cue)
+	return findVersionedFiles(directory, prefix, cue, H.parseVideoPreviewFilename)
 end
 
 ---Applies a batch of region edits as one undoable operation.

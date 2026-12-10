@@ -84,6 +84,64 @@ function R.loadUltraschall(requiredFunctions)
 	return api
 end
 
+---Creates the EXPO video-preview render string.
+---Prefers the documented Windows Media MPEG-4 encoder and falls back to QT/MOV/MP4.
+---@param ultraschall table
+---@param settings table {width, height, fps, videoBitrate, audioBitrate}
+---@return string|nil renderString, string|nil error, string|nil encoder
+function R.createVideoRenderString(ultraschall, settings)
+	if type(ultraschall) ~= "table" then
+		return nil, "Ultraschall API is unavailable."
+	end
+	settings = settings or {}
+	local width = math.floor(settings.width or 1280)
+	local height = math.floor(settings.height or 720)
+	local fps = tonumber(settings.fps)
+	local videoBitrate = math.floor(settings.videoBitrate or 2000)
+	local audioBitrate = math.floor(settings.audioBitrate or 320)
+	if not fps or fps <= 0 then
+		return nil, "A positive project framerate is required for the video render."
+	end
+
+	if type(ultraschall.CreateRenderCFG_WMF) == "function" then
+		local ok, renderString = pcall(
+			ultraschall.CreateRenderCFG_WMF,
+			0, -- MPEG-4 output
+			0, -- H.264
+			videoBitrate,
+			0, -- AAC
+			audioBitrate,
+			width,
+			height,
+			fps,
+			true
+		)
+		if ok and type(renderString) == "string" and renderString ~= "" then
+			return renderString, nil, "wmf"
+		end
+	end
+
+	if type(ultraschall.CreateRenderCFG_QTMOVMP4_Video) == "function" then
+		local ok, renderString = pcall(
+			ultraschall.CreateRenderCFG_QTMOVMP4_Video,
+			2, -- H.264
+			0, -- MJPEG quality is unused for H.264
+			4, -- AAC
+			width,
+			height,
+			fps,
+			true,
+			videoBitrate,
+			audioBitrate
+		)
+		if ok and type(renderString) == "string" and renderString ~= "" then
+			return renderString, nil, "qtmovmp4"
+		end
+	end
+
+	return nil, "Ultraschall could not create a supported MP4 video render string."
+end
+
 ---Snapshots the REAPER native render settings and project dirty state before temporary changes.
 ---@param project ReaProject
 ---@return table|nil state, string|nil error
