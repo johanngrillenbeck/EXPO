@@ -26,7 +26,7 @@ local CLOSE_PROJECT_TAB_COMMAND_ID = 40860
 local VIDEO_PREVIEW_RENDER = {
 	width = 1280,
 	height = 720,
-	videoBitrate = 2000,
+	videoBitrate = 8000,
 	audioBitrate = 320,
 }
 
