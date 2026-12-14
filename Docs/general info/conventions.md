@@ -39,7 +39,7 @@ This is the definitive folder structure that your project directory needs to fol
 | Audio preview               | `[projectPrefix]_[cueId]_[version]_preview_TC-[HH.MM.SS.FF].mp3`                  | TF_1m01_v12_preview_TC-01.01.12.19.mp3       | 04_Previews   |
 | Pre-mix STEM                | `[projectPrefix]_[cueId]_[version]_[STEM]_pre-mix_TC-[HH.MM.SS.FF].wav`           | TF_1m01_v12_HiStr_pre-mix_TC-01.01.12.19.wav | 03-01_Exports |
 | Mixed STEM                  | `[projectPrefix]_[cueId]_[version]_[STEM]_mixed_TC-[HH.MM.SS.FF].wav`             | TF_1m01_v12_HiStr_mixed_TC-01.01.12.19.wav   | 05_Delivery   |
-| Full mix created from STEMs | `[projectPrefix]_[cueId]_[version]_full-mix_TC-[HH.MM.SS.FF].wav`                 | TF_1m01_v12_full-mix_TC-01.01.12.19.wav      | 05_Delivery   |
+| Full mix (rendered from Cue Project or from STEMs via the Assembly Project)     | `[projectPrefix]_[cueId]_[version]_full-mix_TC-[HH.MM.SS.FF].wav`                 | TF_1m01_v12_full-mix_TC-01.01.12.19.wav      | 05_Delivery   |
 
 
 As you can see, all file identification tokens are delimited with `_`. Therefore, none of these tokens must contain an underscore.
@@ -86,7 +86,7 @@ The video is rendered from the Assembly's `EXPO (Video Preview)` region. The sel
 ### Full Mix and STEMS (both pre-mix and mixed)
 **Options**
 Sample Rate: 48000 Hz
-Channels: 6 for mixed STEMs and full mixes. Pre-mix STEMs rendered from a Cue project use the Master Channel count; see [render safety checks]({% link general info/render-safety-checks.md %}).
+Channels: 6 for mixed STEMs and full mixes built from mixed STEMs. Pre-mix STEMs and full mixes rendered directly from a Cue project use the Master track's channel count; see [render safety checks]({% link general info/render-safety-checks.md %}).
 Full-speed Offline
 Mix/process FX at project or hardware sample rate
 Resample mode: r8brain free
@@ -96,5 +96,7 @@ Format: WAV
 bit depth: 24 bit PCM
 
 Save outfile.render_stats.html
+
+**Full mix source:** A full mix is either rendered directly from the Cue project to `05_Delivery` using the Master track's channel count, or built from the mixed STEMs in the Assembly. Both use the same `..._full-mix_TC-...wav` filename; they are alternative deliverables for a cue/version and are not intended to co-exist.
 
 **Current pre-mix implementation note:** The native REAPER API path does not currently set the resampling algorithm or offline render speed, and it does not request per-file render-stat sidecars. See the [pre-mix STEM action notes]({% link included scripts/cue/render-pre-mix-stems.md %}) for the settings enforced by that action.

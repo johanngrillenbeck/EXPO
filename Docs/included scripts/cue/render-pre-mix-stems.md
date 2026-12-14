@@ -36,3 +36,7 @@ The action combines Cue filename tokens with REAPER render wildcards. It does no
 ## A note on bus tracks
 This script will export every track it thinks is a bus track according to the [track type detection logic]({% link general info/cue-bus_tracks.md %}).
 In short: Any track with prefix `B ` (B + Space) is considered a bus track and selected for export.
+
+## To Do
+
+- Make the pre-mix STEM action explicitly follow the Master track's channel count for all projects, including stereo ones, and verify it with a 2-channel test. The current implementation reads the Master's `I_NCHAN`, but this behavior is not yet documented or tested for stereo projects. Deferred for now; the full-mix-from-Cue action already renders at the Master channel count.
