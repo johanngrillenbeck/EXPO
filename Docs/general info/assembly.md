@@ -28,6 +28,9 @@ The STEM tracks are named like their counterparts in the CUE projects. EXPO name
 ## Versioning
 You can version your mixes via SWS Snapshots inside one ASSEMBLY project. You can also have multiple ASSEMBLY projects inside your `02_Assembly` folder with a version suffix.
 
+## Project settings
+EXPO's Make project Assembly action sets the project start measure to 1, the project sample rate to 48000 Hz, the project BPM to 120 and the render resample mode to r8brain free. It offers to set the project start time to `00:59:56:00` (4 seconds before `01:00:00:00`), but asks first so a manually configured timecode (for example one that does not start at the first hour) is not overwritten.
+
 ## The EXPO Ruler Lane
 Two Ruler Lanes with timebase "Time" must exist:
 1. `EXPO (Video Preview)`

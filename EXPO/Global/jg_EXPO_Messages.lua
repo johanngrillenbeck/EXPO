@@ -25,6 +25,10 @@ local messages = {
 
 	-- Fixable issues (the missing items are appended, see formatList)
 	wrongProjectTimebase = 'Project timebase should be "Time" for an Assembly Project.',
+	wrongSampleRate = "Project sample rate should be 48000 Hz.",
+	wrongStartMeasure = "Project start measure should be 1.",
+	wrongBpm = "Project BPM should be 120.",
+	wrongRenderResample = "Render resample mode should be r8brain free.",
 	missingTracks = "Tracks are missing:",
 	missingRulerLanes = "Ruler lanes are missing:",
 	wrongTimebaseRulerLanes = "Ruler lanes have the wrong timebase:",
@@ -33,6 +37,9 @@ local messages = {
 	manualHeader = "The following issues need to be solved manually:",
 	fixableHeader = "The following issues can be fixed automatically by EXPO.",
 	fixPrompt = "Press OK to fix the issues.",
+	swsRequired = "Setting the project start measure, start time and render resample mode requires SWS. Install or enable SWS, then run this action again.",
+	confirmStartTime = "Should the project start time be set to 00:59:56:00?\n\nCurrent start time: %s\n\nChoose No to keep the current start time, for example to stay aligned with a timecode that does not start at the first hour.",
+	settingsErrorsHeader = "Some project settings could not be updated:",
 	valid = "Congrats, this is valid Assembly Project! Time saved to make better art.",
 	validCue = "Congrats, this is a valid Cue Project! Time saved to make better art.",
 	fixed = "Issues have been fixed! Continue mixing now. Or already delivering?? Well, congrats!",
@@ -84,6 +91,18 @@ function M.collectIssues(report)
 	if report.validTimebase == false then
 		-- report.projectTimebase holds the raw value if you want to name the wrong timebase
 		table.insert(fixable, messages.wrongProjectTimebase)
+	end
+	if report.validSampleRate == false then
+		table.insert(fixable, messages.wrongSampleRate)
+	end
+	if report.validStartMeasure == false then
+		table.insert(fixable, messages.wrongStartMeasure)
+	end
+	if report.validBpm == false then
+		table.insert(fixable, messages.wrongBpm)
+	end
+	if report.validRenderResample == false then
+		table.insert(fixable, messages.wrongRenderResample)
 	end
 	if #report.missingTracks > 0 then
 		table.insert(fixable, formatList(messages.missingTracks, report.missingTracks))

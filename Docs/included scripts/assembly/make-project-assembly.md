@@ -11,15 +11,23 @@ parent: Assembly Scripts
 | ----------------------- | -------- |
 | To be executed from     | Assembly |
 | Release version roadmap | v1       |
-| Implemented             | ❌        |
+| Implemented             | ✅        |
 
-This documentation is stale. This script should instead: 1. Check using H.validateAssembly() and use the report to fix the issues it found
+Validates the current project against the EXPO Assembly project requirements and repairs fixable project-level issues. Requires SWS for project settings and render resample mode.
 
-**Script Logic:**
-1. Sets all project settings to the appropriate ASSEMBLY standard
-2. Checks for or creates Region / Marker lanes (TBD)
-3. Checks for or creates VIDEO track
-4. Checks for or creates CUE folder track with at least "Preview" and "Full Mix" child tracks.
-5. Checks for correct folder structure
-6. Checks for correct file name
-7. Outputs project prefix and "everything ok" as final confirmation in the console
+**Project settings:**
+1. Sets the project sample rate to 48000 Hz.
+2. Sets the project start measure to 1.
+3. Sets the project BPM to 120.
+4. Sets the render resample mode to r8brain free.
+5. Asks for confirmation before setting the project start time to `00:59:56:00` (4 seconds before `01:00:00:00`). Choosing No keeps the current start time, which is useful when the project is already aligned to a timecode that does not start at the first hour.
+
+**Checks and repairs:**
+1. The project is saved inside the `02_Assembly` folder with a `[prefix]_Assembly.rpp` filename.
+2. The EXPO project folder tree exists.
+3. The `VIDEO`, `CUES`, `CUES/Preview` and `CUES/Full Mix` tracks exist; missing tracks are created.
+4. The `EXPO (Video Preview)` and `EXPO (Final Audio)` ruler lanes exist with the `Time` timebase; missing or incorrectly configured lanes are repaired.
+5. The project timebase is `Time`.
+6. The current project framerate is displayed for reference.
+
+Path, folder-tree and filename issues that cannot be fixed automatically must be resolved manually.

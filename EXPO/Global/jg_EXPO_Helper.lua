@@ -77,6 +77,15 @@ local expoMinimumRulerLanesCue = {
 ---@field wrongTimebaseRulerLanes string[] Prescribed lanes that exist but are not on timebase "time"
 ---@field validTimebase boolean|nil Assembly-only: project timebase is "time"
 ---@field projectTimebase number|nil Assembly-only raw PROJECT_TIMEBASE (0=time, 1=beats pos/len/rate, 2=beats pos only)
+---@field projectSampleRate number|nil
+---@field usesProjectSampleRate boolean|nil
+---@field validSampleRate boolean|nil
+---@field projectStartMeasureOffset number|nil Assembly-only raw projmeasoffs (0 = measure 1)
+---@field validStartMeasure boolean|nil
+---@field projectBpm number|nil
+---@field validBpm boolean|nil
+---@field renderResampleMode number|nil
+---@field validRenderResample boolean|nil
 ---@field frameRate number
 ---@field dropFrame boolean
 ---at some point: add version parsing here (v2, v04, v3.5, etc.)
@@ -98,6 +107,15 @@ local function createExpoReport(projectType)
 		wrongTimebaseRulerLanes = {},
 		validTimebase = nil,
 		projectTimebase = nil,
+		projectSampleRate = nil,
+		usesProjectSampleRate = nil,
+		validSampleRate = nil,
+		projectStartMeasureOffset = nil,
+		validStartMeasure = nil,
+		projectBpm = nil,
+		validBpm = nil,
+		renderResampleMode = nil,
+		validRenderResample = nil,
 		frameRate = 0,
 		dropFrame = false,
 	}
@@ -174,6 +192,19 @@ local minimumRulerLanesByType = { Assembly = expoMinimumRulerLanesAssembly, Cue 
 local rulerLaneTimebaseValues = { time = 0 } -- RULER_LANE_TIMEBASE values
 local SET_PROJECT_TIMEBASE_TIME_COMMAND_ID = 43461
 local UNSELECT_ALL_TRACKS_COMMAND_ID = 40297
+
+-- EXPO Assembly project settings.
+local ASSEMBLY_SAMPLE_RATE = 48000
+local ASSEMBLY_SAMPLE_RATE_TOLERANCE = 0.5
+local ASSEMBLY_START_MEASURE_OFFSET = 0 -- REAPER stores measure 1 as offset 0
+local ASSEMBLY_BPM = 120
+local ASSEMBLY_BPM_TOLERANCE = 0.0001
+local ASSEMBLY_START_TIME_TC = "00:59:56:00" -- 4 seconds before 01:00:00:00
+local ASSEMBLY_START_TIME_FALLBACK_SECONDS = 3596
+local ASSEMBLY_START_TIME_TOLERANCE = 0.0005
+local RENDER_RESAMPLE_R8BRAIN_FREE = 10 -- SWS projrenderresample value
+local INT_CONFIG_SENTINEL = 2147483647
+local DOUBLE_CONFIG_SENTINEL = 1e300
 
 ---@class ExpoTrackInfo
 ---@field index number 0-based track index
@@ -297,6 +328,95 @@ local function containsMinimumRulerLanes(projectType)
 end
 
 -------------------------------------------------------------------------------
+-- Project setting helpers
+-------------------------------------------------------------------------------
+
+---@param varname string
+---@return number|nil
+local function getIntConfigVar(varname)
+	if type(reaper.SNM_GetIntConfigVar) == "function" then
+		local ok, value = pcall(reaper.SNM_GetIntConfigVar, varname, INT_CONFIG_SENTINEL)
+		if ok and type(value) == "number" and value ~= INT_CONFIG_SENTINEL then
+			return value
+		end
+	end
+	if type(reaper.get_config_var_string) == "function" then
+		local ok, retval, text = pcall(reaper.get_config_var_string, varname)
+		if ok and retval and type(text) == "string" then
+			return tonumber(text)
+		end
+	end
+	return nil
+end
+
+---@param varname string
+---@return number|nil
+local function getDoubleConfigVar(varname)
+	if type(reaper.SNM_GetDoubleConfigVar) == "function" then
+		local ok, value = pcall(reaper.SNM_GetDoubleConfigVar, varname, DOUBLE_CONFIG_SENTINEL)
+		if ok and type(value) == "number" and value ~= DOUBLE_CONFIG_SENTINEL then
+			return value
+		end
+	end
+	if type(reaper.get_config_var_string) == "function" then
+		local ok, retval, text = pcall(reaper.get_config_var_string, varname)
+		if ok and retval and type(text) == "string" then
+			return tonumber(text)
+		end
+	end
+	return nil
+end
+
+---@return number|nil
+local function getProjectBpm()
+	if type(reaper.TimeMap_GetTimeSigAtTime) == "function" then
+		local ok, _, _, bpm = pcall(reaper.TimeMap_GetTimeSigAtTime, 0, 0)
+		if ok and type(bpm) == "number" then
+			return bpm
+		end
+	end
+	if type(reaper.Master_GetTempo) == "function" then
+		local ok, bpm = pcall(reaper.Master_GetTempo)
+		if ok and type(bpm) == "number" then
+			return bpm
+		end
+	end
+	return nil
+end
+
+---Returns true when the SWS functions needed for assembly project settings are available.
+---@return boolean
+function H.hasSwsConfigApi()
+	return type(reaper.SNM_SetIntConfigVar) == "function"
+		and type(reaper.SNM_SetDoubleConfigVar) == "function"
+		and type(reaper.SNM_GetIntConfigVar) == "function"
+end
+
+---Returns the target project start offset in seconds for 00:59:56:00 at the current framerate.
+---@return number
+local function getAssemblyStartTimeSeconds()
+	if type(reaper.parse_timestr_len) == "function" then
+		local ok, seconds = pcall(reaper.parse_timestr_len, ASSEMBLY_START_TIME_TC, 0, 5)
+		if ok and type(seconds) == "number" and seconds > 0 then
+			return seconds
+		end
+	end
+	return ASSEMBLY_START_TIME_FALLBACK_SECONDS
+end
+
+---Returns the project start time offset in seconds.
+---@return number
+function H.getProjectStartTimeOffset()
+	return reaper.GetProjectTimeOffset(0, false)
+end
+
+---Returns true when the project start time is already 00:59:56:00.
+---@return boolean
+function H.isProjectStartTimeAtDefault()
+	return math.abs(H.getProjectStartTimeOffset() - getAssemblyStartTimeSeconds()) <= ASSEMBLY_START_TIME_TOLERANCE
+end
+
+-------------------------------------------------------------------------------
 -- Check if current project is a valid Assembly Project according to the EXPO 1.0 spec
 -------------------------------------------------------------------------------
 
@@ -371,6 +491,38 @@ function H.validateAssembly()
 	report.validTimebase = report.projectTimebase == 0
 	if not report.validTimebase then
 		report.valid = false
+	end
+
+	report.projectSampleRate = reaper.GetSetProjectInfo(0, "PROJECT_SRATE", 0, false)
+	report.usesProjectSampleRate = reaper.GetSetProjectInfo(0, "PROJECT_SRATE_USE", 0, false) == 1
+	report.validSampleRate = report.usesProjectSampleRate
+		and math.abs(report.projectSampleRate - ASSEMBLY_SAMPLE_RATE) <= ASSEMBLY_SAMPLE_RATE_TOLERANCE
+	if not report.validSampleRate then
+		report.valid = false
+	end
+
+	report.projectStartMeasureOffset = getIntConfigVar("projmeasoffs")
+	if report.projectStartMeasureOffset ~= nil then
+		report.validStartMeasure = report.projectStartMeasureOffset == ASSEMBLY_START_MEASURE_OFFSET
+		if not report.validStartMeasure then
+			report.valid = false
+		end
+	end
+
+	report.projectBpm = getProjectBpm()
+	if report.projectBpm ~= nil then
+		report.validBpm = math.abs(report.projectBpm - ASSEMBLY_BPM) <= ASSEMBLY_BPM_TOLERANCE
+		if not report.validBpm then
+			report.valid = false
+		end
+	end
+
+	report.renderResampleMode = getIntConfigVar("projrenderresample")
+	if report.renderResampleMode ~= nil then
+		report.validRenderResample = report.renderResampleMode == RENDER_RESAMPLE_R8BRAIN_FREE
+		if not report.validRenderResample then
+			report.valid = false
+		end
 	end
 
 	isValid = report.valid
@@ -495,13 +647,166 @@ local function fixRulerLanes(report)
 	end
 end
 
+---@param varname string
+---@param value number
+---@return boolean success, string|nil error
+local function setIntConfigVar(varname, value)
+	if type(reaper.SNM_SetIntConfigVar) ~= "function" then
+		return false, "SWS SNM_SetIntConfigVar is unavailable. Install or enable SWS."
+	end
+	local ok, result = pcall(reaper.SNM_SetIntConfigVar, varname, value)
+	if not ok or result == false then
+		return false, "Could not set REAPER config variable " .. varname .. " to " .. tostring(value) .. "."
+	end
+	local actual = getIntConfigVar(varname)
+	if actual ~= nil and actual ~= value then
+		return false,
+			string.format(
+				"REAPER did not retain %s: expected %s, got %s.",
+				varname,
+				tostring(value),
+				tostring(actual)
+			)
+	end
+	return true
+end
+
+---@param varname string
+---@param value number
+---@return boolean success, string|nil error
+local function setDoubleConfigVar(varname, value)
+	if type(reaper.SNM_SetDoubleConfigVar) ~= "function" then
+		return false, "SWS SNM_SetDoubleConfigVar is unavailable. Install or enable SWS."
+	end
+	local ok, result = pcall(reaper.SNM_SetDoubleConfigVar, varname, value)
+	if not ok or result == false then
+		return false, "Could not set REAPER config variable " .. varname .. " to " .. tostring(value) .. "."
+	end
+	local actual = getDoubleConfigVar(varname)
+	if actual ~= nil and math.abs(actual - value) > 0.0001 then
+		return false,
+			string.format(
+				"REAPER did not retain %s: expected %s, got %s.",
+				varname,
+				tostring(value),
+				tostring(actual)
+			)
+	end
+	return true
+end
+
+---@param sampleRate number
+---@return boolean success, string|nil error
+local function setProjectSampleRate(sampleRate)
+	local currentRate = reaper.GetSetProjectInfo(0, "PROJECT_SRATE", 0, false)
+	local currentUse = reaper.GetSetProjectInfo(0, "PROJECT_SRATE_USE", 0, false)
+	if currentUse == 1 and math.abs(currentRate - sampleRate) <= ASSEMBLY_SAMPLE_RATE_TOLERANCE then
+		return true
+	end
+	local ok, err = pcall(function()
+		reaper.GetSetProjectInfo(0, "PROJECT_SRATE", sampleRate, true)
+		reaper.GetSetProjectInfo(0, "PROJECT_SRATE_USE", 1, true)
+	end)
+	if not ok then
+		return false, "Could not set project sample rate to " .. tostring(sampleRate) .. " Hz: " .. tostring(err)
+	end
+	local actualRate = reaper.GetSetProjectInfo(0, "PROJECT_SRATE", 0, false)
+	local actualUse = reaper.GetSetProjectInfo(0, "PROJECT_SRATE_USE", 0, false)
+	if actualUse ~= 1 or math.abs(actualRate - sampleRate) > ASSEMBLY_SAMPLE_RATE_TOLERANCE then
+		return false,
+			string.format(
+				"REAPER did not retain project sample rate %s Hz (use project sample rate: %s, actual: %s Hz).",
+				tostring(sampleRate),
+				tostring(actualUse),
+				tostring(actualRate)
+			)
+	end
+	return true
+end
+
+---@param bpm number
+---@return boolean success, string|nil error
+local function setProjectBpm(bpm)
+	local current = getProjectBpm()
+	if current ~= nil and math.abs(current - bpm) <= ASSEMBLY_BPM_TOLERANCE then
+		return true
+	end
+	if type(reaper.SetCurrentBPM) ~= "function" then
+		return false, "REAPER SetCurrentBPM is unavailable."
+	end
+	local ok, err = pcall(reaper.SetCurrentBPM, 0, bpm, false)
+	if not ok then
+		return false, "Could not set project BPM to " .. tostring(bpm) .. ": " .. tostring(err)
+	end
+	local actual = getProjectBpm()
+	if actual == nil or math.abs(actual - bpm) > ASSEMBLY_BPM_TOLERANCE then
+		return false,
+			string.format("REAPER did not retain project BPM %s: got %s.", tostring(bpm), tostring(actual))
+	end
+	return true
+end
+
+---@param seconds number
+---@return boolean success, string|nil error
+local function setProjectStartTime(seconds)
+	if math.abs(H.getProjectStartTimeOffset() - seconds) <= ASSEMBLY_START_TIME_TOLERANCE then
+		return true
+	end
+	local ok, err = setDoubleConfigVar("projtimeoffs", seconds)
+	if not ok then
+		return false, err
+	end
+	local actual = H.getProjectStartTimeOffset()
+	if math.abs(actual - seconds) > ASSEMBLY_START_TIME_TOLERANCE then
+		return false,
+			string.format("REAPER did not retain project start time offset %s: got %s.", tostring(seconds), tostring(actual))
+	end
+	return true
+end
+
+---Applies the Assembly project settings and records any settings that could not be changed.
+---@param report ExpoReport
+---@param options table Options: setStartTime boolean to also set project start time to 00:59:56:00
+---@param errors string[]
+---@return boolean changed
+local function fixAssemblyProjectSettings(report, options, errors)
+	local changed = false
+	local function apply(ok, err)
+		if ok then
+			changed = true
+		else
+			table.insert(errors, err or "Could not update an Assembly project setting.")
+		end
+	end
+
+	if report.validSampleRate == false then
+		apply(setProjectSampleRate(ASSEMBLY_SAMPLE_RATE))
+	end
+	if report.validStartMeasure == false then
+		apply(setIntConfigVar("projmeasoffs", ASSEMBLY_START_MEASURE_OFFSET))
+	end
+	if report.validBpm == false then
+		apply(setProjectBpm(ASSEMBLY_BPM))
+	end
+	if report.validRenderResample == false then
+		apply(setIntConfigVar("projrenderresample", RENDER_RESAMPLE_R8BRAIN_FREE))
+	end
+	if options.setStartTime == true and not H.isProjectStartTimeAtDefault() then
+		apply(setProjectStartTime(getAssemblyStartTimeSeconds()))
+	end
+	return changed
+end
+
 ---Fixes what the report flags as project-level issues, then validates again.
 ---@param report ExpoReport|nil Result of H.validateAssembly(); validated here if omitted
----@return boolean isValid, ExpoReport report Fresh report after the fixes
-function H.makeValidAssembly(report)
+---@param options table|nil Options: setStartTime boolean to also set project start time to 00:59:56:00
+---@return boolean isValid, ExpoReport report Fresh report after the fixes, string[] errors Settings that failed to apply
+function H.makeValidAssembly(report, options)
 	if not report then
 		_, report = H.validateAssembly()
 	end
+	options = options or {}
+	local errors = {}
 
 	reaper.Undo_BeginBlock2(0)
 	reaper.PreventUIRefresh(1)
@@ -509,6 +814,7 @@ function H.makeValidAssembly(report)
 	if report.validTimebase == false then
 		reaper.Main_OnCommand(SET_PROJECT_TIMEBASE_TIME_COMMAND_ID, 0)
 	end
+	local settingsChanged = fixAssemblyProjectSettings(report, options, errors)
 	fixRulerLanes(report)
 	if #report.missingTracks > 0 then
 		fixTracks(minimumTracksByType[report.projectType])
@@ -517,9 +823,14 @@ function H.makeValidAssembly(report)
 	reaper.PreventUIRefresh(-1)
 	reaper.TrackList_AdjustWindows(false)
 	reaper.UpdateArrange()
+	reaper.UpdateTimeline()
 	reaper.Undo_EndBlock2(0, "EXPO: Make project Assembly", -1)
+	if settingsChanged then
+		reaper.MarkProjectDirty(0)
+	end
 
-	return H.validateAssembly()
+	local isValid, newReport = H.validateAssembly()
+	return isValid, newReport, errors
 end
 
 -------------------------------------------------------------------------------
