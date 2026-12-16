@@ -159,22 +159,7 @@ local function showCueChecklist(candidates, missing, done)
 end
 
 local function createPremixRenderString(ultraschallApi)
-	if type(ultraschallApi.CreateRenderCFG_WAV) ~= "function" then
-		return nil, "Ultraschall API does not provide CreateRenderCFG_WAV."
-	end
-	local cfg = PREMIX_RENDER_STRING
-	local ok, renderString = pcall(
-		ultraschallApi.CreateRenderCFG_WAV,
-		cfg.bitDepth,
-		cfg.largeFiles,
-		cfg.bwfChunk,
-		cfg.includeMarkers,
-		cfg.embedProjectTempo
-	)
-	if not ok or type(renderString) ~= "string" or renderString == "" then
-		return nil, "Could not create the configured WAV render string: " .. tostring(renderString)
-	end
-	return renderString
+	return Render.createWavRenderString(ultraschallApi, PREMIX_RENDER_STRING)
 end
 
 local function collectBusTracks()

@@ -27,9 +27,12 @@ The selected version lane is set to play exclusively. Other CUES child tracks ar
 The native Video Preview region is aligned to whole frames before rendering. Alignment changes are confirmed and applied as one undoable operation; the region is not renamed with timecode.
 
 **For pre-mix Bus Track STEMs**:
-Pre-mix Bus Track STEMs are rendered directly from the selected tracks (not "via Master") with the channel count of the Master Channel. This is the Cue-project pre-mix exception to the six-channel convention for mixed STEMs and full mixes.
+Pre-mix Bus Track STEMs are rendered directly from the selected tracks (not "via Master") with the channel count of the Master Channel. This is the Cue-project exception to the six-channel convention for mixed STEMs and Assembly full mixes.
+
+**For full mixes rendered from Cue**:
+A full mix rendered directly from a Cue project uses the Master track's channel count and is written to `05_Delivery` as a 24-bit PCM WAV. Multichannel masters are rendered as-is; no stereo-fold-down confirmation is required. The action follows the same EXPO Ruler Lane selection, frame alignment and no-overwrite rules as the other Cue renders. A Cue full mix and an Assembly full mix for the same cue/version are alternative deliverables and are not intended to co-exist in `05_Delivery`.
 
 ### Cue selection behavior
 - Aborts if the EXPO lane has no regions, if regions cannot be unambiguously associated with cues in the project filename, or if multiple regions map to the same cue/output.
 - In a multicue project, shows matched cues and missing-cue warnings in a ReaImGui checklist. Missing cues are skipped; selected matched cues can still be rendered.
-- Treats leading-zero version variants (for example `v01` and `v1`) as the same version. Existing preview or pre-mix STEM files are never overwritten or silently incremented; a conflict aborts and asks the user to check the version index.
+- Treats leading-zero version variants (for example `v01` and `v1`) as the same version. Existing preview, pre-mix STEM, or full-mix files are never overwritten or silently incremented; a conflict aborts and asks the user to check the version index.

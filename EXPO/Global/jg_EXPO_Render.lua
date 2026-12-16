@@ -142,6 +142,38 @@ function R.createVideoRenderString(ultraschall, settings)
 	return nil, "Ultraschall could not create a supported MP4 video render string."
 end
 
+---Creates the EXPO WAV render string used by delivery renders.
+---Defaults match the pre-mix STEM and full-mix format: 24-bit PCM, auto WAV/Wave64,
+---no BWF chunk, no markers and no project-tempo metadata.
+---@param ultraschall table
+---@param settings table|nil {bitDepth, largeFiles, bwfChunk, includeMarkers, embedProjectTempo}
+---@return string|nil renderString, string|nil error
+function R.createWavRenderString(ultraschall, settings)
+	if type(ultraschall) ~= "table" or type(ultraschall.CreateRenderCFG_WAV) ~= "function" then
+		return nil, "Ultraschall API does not provide CreateRenderCFG_WAV."
+	end
+	settings = settings or {}
+	local function value(key, default)
+		local result = settings[key]
+		if result == nil then
+			return default
+		end
+		return result
+	end
+	local ok, renderString = pcall(
+		ultraschall.CreateRenderCFG_WAV,
+		value("bitDepth", 2),
+		value("largeFiles", 0),
+		value("bwfChunk", 0),
+		value("includeMarkers", 0),
+		value("embedProjectTempo", false)
+	)
+	if not ok or type(renderString) ~= "string" or renderString == "" then
+		return nil, "Could not create the configured WAV render string: " .. tostring(renderString)
+	end
+	return renderString
+end
+
 ---Snapshots the REAPER native render settings and project dirty state before temporary changes.
 ---@param project ReaProject
 ---@return table|nil state, string|nil error

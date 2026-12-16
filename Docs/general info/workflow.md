@@ -13,6 +13,8 @@ This collection of scripts allows you to drastically reduce the amount of attent
 - Export these STEMS again in the "mixed" state as the final deliverable
 - Export a Full Mix sum that nulls with the mixed STEMs in case the production wants to reduce complexity on the dub mix by just using a single file without instrument layers.
 
+(When no STEMs need to be delivered, you can export a full mix directly from the Cue project instead of building it from the mixed STEMs in the Assembly.)
+
 We achieve this by adhering to certain folder structure and filename conventions.
 jg_EXPO therefore is more of a standardization of workflow with some simple script logic sprinkled on top.
 
